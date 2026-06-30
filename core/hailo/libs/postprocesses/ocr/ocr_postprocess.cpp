@@ -84,11 +84,6 @@ static void OCR_postprocess(HailoROIPtr roi,
                       / (float)no_repeat_conf.size();
     std::string label = label_ss.str();
 
-    std::cout << "[OCR] model=" << layer_name
-              << " decoded=\"" << label << "\""
-              << " conf=" << conf_mean
-              << " len=" << label.size() << std::endl;
-
     if (conf_mean >= MIN_SCORE_THRESHOLD && (int)label.size() > MIN_CHARS) {
         hailo_common::add_classification(roi, std::string("ocr"), label, conf_mean);
     }

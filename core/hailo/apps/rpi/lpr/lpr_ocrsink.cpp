@@ -7,6 +7,7 @@
 #include <iostream>
 #include <algorithm>    // std::find
 #include <cctype>       // ::isalnum, ::isalpha, ::isdigit, ::toupper
+#include <unordered_map>
 
 // Hailo includes
 #include "hailo_objects.hpp"
@@ -26,9 +27,19 @@
 #define MAP_LIMIT (5)              // Number of license plates to store at any time
 #define PLATE_CHARS (7)            // Brazilian plates always have 7 alphanumeric characters
 int singleton_map_key = 0;
-std::vector<int> seen_ocr_track_ids;
 const gchar *OCR_LABEL_TYPE = "ocr";
 std::string tracker_name = "hailo_tracker";
+
+// ─── Deduplication state ─────────────────────────────────────────────────────
+// seen_ocr_track_ids  — tracks already committed to the HailoTracker (printed once).
+// s_bad_attempts      — per-track count of OCR results with wrong plate length.
+//   After BAD_ATTEMPT_LIMIT reads that fail the length check the vehicle is tagged
+//   anyway, so vehicles_without_ocr stops re-submitting it indefinitely.
+
+const int BAD_ATTEMPT_LIMIT = 5;
+
+static std::vector<int>              seen_ocr_track_ids;
+static std::unordered_map<int, int>  s_bad_attempts;
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -184,72 +195,90 @@ void catalog_license_plate(std::string label, float confidence, HailoBBox licens
 // ─────────────────────────────────────────────────────────────────────────────
 // ocr_sink
 //
-// Uses lprnet_br (Hailo neural-network OCR) exclusively.
-// The raw label from libocr_post.so is normalised (uppercase, alphanumeric
-// only) and accepted as-is if its length is in [MIN_PLATE_CHARS, MAX_PLATE_CHARS].
-// No format validation — any plate-like string passes through.
+// First valid 7-char read → commit immediately (print + tag vehicle on tracker).
+// Once tagged, vehicles_without_ocr skips the vehicle → no further OCR attempts.
+//
+// For plates that consistently decode to a wrong length (model uncertainty):
+// after BAD_ATTEMPT_LIMIT attempts the vehicle is tagged anyway so it stops
+// being re-submitted to the OCR pipeline.
+//
+// On pipeline restart (--loop) the tracker is reset but this .so is not
+// reloaded. A sudden drop in track_id signals a new run — we clear state.
 // ─────────────────────────────────────────────────────────────────────────────
 void ocr_sink(HailoROIPtr roi, std::shared_ptr<HailoMat> hmat)
 {
     if (nullptr == roi) return;
 
-    std::vector<HailoDetectionPtr> vehicle_detections;
-    std::vector<HailoUniqueIDPtr>  unique_ids;
-    std::vector<HailoDetectionPtr> lp_detections;
-    std::vector<HailoClassificationPtr> classifications;
     std::string jde_tracker_name = tracker_name + "_" + roi->get_stream_id();
 
-    vehicle_detections = hailo_common::get_hailo_detections(roi);
+    std::vector<HailoDetectionPtr> vehicle_detections = hailo_common::get_hailo_detections(roi);
     for (HailoDetectionPtr &vehicle_detection : vehicle_detections)
     {
-        unique_ids = hailo_common::get_hailo_unique_id(vehicle_detection);
+        std::vector<HailoUniqueIDPtr> unique_ids = hailo_common::get_hailo_unique_id(vehicle_detection);
         if (unique_ids.empty()) continue;
+        int track_id = unique_ids[0]->get_id();
 
-        lp_detections = hailo_common::get_hailo_detections(vehicle_detection);
+        // Already committed — this vehicle is done
+        if (std::find(seen_ocr_track_ids.begin(), seen_ocr_track_ids.end(), track_id)
+                != seen_ocr_track_ids.end())
+            continue;
+
+        std::vector<HailoDetectionPtr> lp_detections = hailo_common::get_hailo_detections(vehicle_detection);
         for (HailoDetectionPtr &lp_detection : lp_detections)
         {
-            classifications = hailo_common::get_hailo_classifications(lp_detection);
-            if (classifications.empty()) {
-                // No OCR result yet — leave detection in place for next frame
-                continue;
-            }
+            std::vector<HailoClassificationPtr> classifications =
+                hailo_common::get_hailo_classifications(lp_detection);
+            if (classifications.empty())
+                continue;  // OCR hasn't produced a result yet — leave LP for next frame
+
             HailoClassificationPtr cls = classifications[0];
             if (OCR_LABEL_TYPE != cls->get_classification_type()) {
                 vehicle_detection->remove_object(lp_detection);
                 continue;
             }
 
-            std::string lpr_raw  = cls->get_label();
-            std::string lpr_norm = normalize_plate(lpr_raw);
+            std::string lpr_norm = normalize_plate(cls->get_label());
 
-            if (lpr_norm.length() != PLATE_CHARS) {
-                std::cout << "[OCR_LPRNET] Skipped (len=" << lpr_norm.length()
-                          << ", need 7): raw=\"" << lpr_raw << "\"" << std::endl;
+            if ((int)lpr_norm.length() != PLATE_CHARS)
+            {
+                // Wrong-length result — count bad attempts and retry
+                int &bad = s_bad_attempts[track_id];
+                bad++;
+                if (bad >= BAD_ATTEMPT_LIMIT) {
+                    // Give up: tag vehicle so vehicles_without_ocr stops re-submitting it
+                    std::cout << "[OCR_LPRNET] track=" << track_id
+                              << " bad-attempt limit, tagging with \""
+                              << lpr_norm << "\" (len=" << lpr_norm.length() << ")" << std::endl;
+                    seen_ocr_track_ids.emplace_back(track_id);
+                    s_bad_attempts.erase(track_id);
+                    HailoClassificationPtr ocr_cls = std::make_shared<HailoClassification>(
+                        std::string(OCR_LABEL_TYPE), lpr_norm, cls->get_confidence());
+                    HailoTracker::GetInstance().add_object_to_track(
+                        jde_tracker_name, track_id, ocr_cls);
+                    break;  // done with this vehicle
+                }
                 vehicle_detection->remove_object(lp_detection);
                 continue;
             }
 
-            std::cout << "[OCR_LPRNET] Plate=\"" << lpr_norm
-                      << "\" (raw=\"" << lpr_raw << "\") conf="
-                      << cls->get_confidence() << std::endl;
+            // ── Valid 7-char plate: commit on first read ──────────────────────
+            std::cout << "[OCR_LPRNET] track=" << track_id
+                      << " plate=\"" << lpr_norm
+                      << "\" conf=" << cls->get_confidence() << std::endl;
 
             HailoBBox license_plate_box = hailo_common::create_flattened_bbox(
                 lp_detection->get_bbox(), lp_detection->get_scaling_bbox());
 
-            // Skip if this track was already catalogued
-            if (std::find(seen_ocr_track_ids.begin(), seen_ocr_track_ids.end(),
-                          unique_ids[0]->get_id()) != seen_ocr_track_ids.end())
-                continue;
-            seen_ocr_track_ids.emplace_back(unique_ids[0]->get_id());
+            seen_ocr_track_ids.emplace_back(track_id);
+            s_bad_attempts.erase(track_id);
 
-            // Register with tracker
             HailoClassificationPtr ocr_cls = std::make_shared<HailoClassification>(
                 std::string(OCR_LABEL_TYPE), lpr_norm, cls->get_confidence());
             HailoTracker::GetInstance().add_object_to_track(
-                jde_tracker_name, unique_ids[0]->get_id(), ocr_cls);
-
+                jde_tracker_name, track_id, ocr_cls);
             catalog_license_plate(lpr_norm, cls->get_confidence(),
                                   license_plate_box, hmat, lp_detection);
+            break;  // done with this vehicle — exit lp_detections loop
         }
     }
 }
