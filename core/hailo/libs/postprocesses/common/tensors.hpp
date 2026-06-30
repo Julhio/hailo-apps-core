@@ -38,10 +38,24 @@ namespace common
 
     xt::xarray<float> get_xtensor_float(HailoTensorPtr &tensor)
     {
-        // Adapt a HailoTensorPtr to an xarray (quantized)
-        auto quant_info = tensor->quant_info();
-        xt::xarray<uint8_t> xtensor = get_xtensor(tensor);
-        return dequantize(xtensor, quant_info.qp_scale, quant_info.qp_zp);
+        static const bool force_float32 = (std::getenv("HAILO_FORCE_FLOAT32") != nullptr && std::string(std::getenv("HAILO_FORCE_FLOAT32")) == "1");
+        if (force_float32 || tensor->format().type == HailoTensorFormatType::HAILO_FORMAT_TYPE_FLOAT32)
+        {
+            float *data = (float *)(tensor->data());
+            return xt::adapt(data, tensor->size(), xt::no_ownership(), tensor->shape());
+        }
+        else if (tensor->format().type == HailoTensorFormatType::HAILO_FORMAT_TYPE_UINT16)
+        {
+            auto quant_info = tensor->quant_info();
+            xt::xarray<uint16_t> xtensor = get_xtensor_uint16(tensor);
+            return dequantize(xtensor, quant_info.qp_scale, quant_info.qp_zp);
+        }
+        else
+        {
+            auto quant_info = tensor->quant_info();
+            xt::xarray<uint8_t> xtensor = get_xtensor(tensor);
+            return dequantize(xtensor, quant_info.qp_scale, quant_info.qp_zp);
+        }
     }
     /**
      * @brief Get the only the tensors (vector) from a map of string->tensor.

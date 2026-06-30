@@ -51,6 +51,12 @@ cv::Mat get_mat_from_gst_frame(GstVideoFrame *frame)
 
 void resize_yuy2(cv::Mat &cropped_image, cv::Mat &resized_image, int interpolation)
 {
+    if (cropped_image.empty() || cropped_image.cols == 0 || cropped_image.rows == 0)
+    {
+        if (!resized_image.empty())
+            resized_image.setTo(cv::Scalar(0));
+        return;
+    }
     // Split the yuy2 channels into Y U Y V
     std::vector<cv::Mat> channels(4);
     cv::split(cropped_image, channels);
@@ -84,6 +90,15 @@ void resize_yuy2(cv::Mat &cropped_image, cv::Mat &resized_image, int interpolati
 
 void resize_nv12(std::vector<cv::Mat> &cropped_image_vec, std::vector<cv::Mat> &resized_image_vec, int interpolation)
 {
+    if (cropped_image_vec.empty() || cropped_image_vec[0].empty() || cropped_image_vec[0].cols == 0 || cropped_image_vec[0].rows == 0)
+    {
+        for (auto &mat : resized_image_vec)
+        {
+            if (!mat.empty())
+                mat.setTo(cv::Scalar(0));
+        }
+        return;
+    }
     uint resize_width_y = resized_image_vec[0].cols;
     uint resize_height_y = resized_image_vec[0].rows;
 
@@ -96,6 +111,12 @@ void resize_nv12(std::vector<cv::Mat> &cropped_image_vec, std::vector<cv::Mat> &
 
 HailoBBox resize_letterbox_rgb(cv::Mat &cropped_image, cv::Mat &resized_image, cv::Scalar color, int interpolation)
 {
+    if (cropped_image.empty() || cropped_image.cols == 0 || cropped_image.rows == 0)
+    {
+        if (!resized_image.empty())
+            resized_image.setTo(color);
+        return HailoBBox(0.0f, 0.0f, 1.0f, 1.0f);
+    }
     cv::Mat tmp;
     float ratio = std::min(float(resized_image.rows) / cropped_image.rows, float(resized_image.cols) / cropped_image.cols);
     int new_width = std::round(cropped_image.cols * ratio);

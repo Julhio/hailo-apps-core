@@ -119,6 +119,15 @@ public:
         return data_uint16[pos];
     }
 
+    float get_float(uint row, uint col, uint channel)
+    {
+        uint width = m_tensor_meta_info.shape.width;
+        uint features = m_tensor_meta_info.shape.features;
+        int pos = (width * features) * row + features * col + channel;
+        float *data_float = (float *)m_data;
+        return data_float[pos];
+    }
+
     /**
      * @brief Gets a specific cell of this tensor in full percision (dequantized).
      *
@@ -129,6 +138,9 @@ public:
      */
     float get_full_precision(uint row, uint col, uint channel, bool is_uint16)
     {
+        static const bool force_float32 = (std::getenv("HAILO_FORCE_FLOAT32") != nullptr && std::string(std::getenv("HAILO_FORCE_FLOAT32")) == "1");
+        if (force_float32 || m_tensor_meta_info.format.type == HailoTensorFormatType::HAILO_FORMAT_TYPE_FLOAT32)
+            return get_float(row, col, channel);
         if (is_uint16)
             return fix_scale(get_uint16(row, col, channel));
         else

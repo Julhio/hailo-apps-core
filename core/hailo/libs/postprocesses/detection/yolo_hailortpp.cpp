@@ -2,6 +2,7 @@
 #include <fstream>
 #include <sstream>
 #include <map>
+#include <set>
 #include "rapidjson/document.h"
 #include "rapidjson/stringbuffer.h"
 #include "rapidjson/error/en.h"
@@ -181,6 +182,48 @@ void yolov5m_vehicles_nv12(HailoROIPtr roi)
     }
     auto post = HailoNMSDecode(roi->get_tensor("yolov5m_vehicles_nv12/yolov5_nms_postprocess"), yolo_vehicles_labels);
     auto detections = post.decode<float32_t, common::hailo_bbox_float32_t>();
+    hailo_common::add_detections(roi, detections);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// yolov8s_vehicles / yolov8m_vehicles
+//
+// Run yolov8s or yolov8m (COCO 80-class) and keep only road-vehicle detections.
+// Retained COCO labels: bicycle, car, motorcycle, bus, truck.
+// Each detection retains its original class name for display in the overlay.
+// ─────────────────────────────────────────────────────────────────────────────
+static const std::set<std::string> YOLOV8_VEHICLE_LABELS = {
+    "bicycle", "car", "motorcycle", "bus", "truck"
+};
+
+static void _yolov8_vehicles_filter(std::vector<HailoDetection> &detections)
+{
+    for (auto it = detections.begin(); it != detections.end(); )
+    {
+        if (YOLOV8_VEHICLE_LABELS.count(it->get_label()) == 0)
+            it = detections.erase(it);
+        else
+            ++it;
+    }
+}
+
+void yolov8s_vehicles(HailoROIPtr roi)
+{
+    if (!roi->has_tensors())
+        return;
+    auto post = HailoNMSDecode(roi->get_tensor(DEFAULT_YOLOV8S_OUTPUT_LAYER), common::coco_eighty);
+    auto detections = post.decode<float32_t, common::hailo_bbox_float32_t>();
+    _yolov8_vehicles_filter(detections);
+    hailo_common::add_detections(roi, detections);
+}
+
+void yolov8m_vehicles(HailoROIPtr roi)
+{
+    if (!roi->has_tensors())
+        return;
+    auto post = HailoNMSDecode(roi->get_tensor(DEFAULT_YOLOV8M_OUTPUT_LAYER), common::coco_eighty);
+    auto detections = post.decode<float32_t, common::hailo_bbox_float32_t>();
+    _yolov8_vehicles_filter(detections);
     hailo_common::add_detections(roi, detections);
 }
 

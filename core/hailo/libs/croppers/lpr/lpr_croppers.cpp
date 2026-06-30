@@ -5,8 +5,16 @@
 #include "lpr_croppers.hpp"
 #include "opencv_utils.hpp"
 #include <iostream>
+#include <set>
+#include <string>
+#include <opencv2/opencv.hpp>
+#include "hailomat_internal.hpp"
 
-#define VEHICLE_LABEL "car"
+// Accepted vehicle labels — covers both yolov5m_vehicles ("car") and
+// yolov8m_vehicles ("car", "truck", "bus", "motorcycle", "bicycle").
+static const std::set<std::string> VEHICLE_LABELS = {
+    "car", "truck", "bus", "motorcycle", "bicycle"
+};
 #define LICENSE_PLATE_LABEL "license_plate"
 #define OCR_LABEL "ocr"
 
@@ -37,7 +45,7 @@ std::vector<HailoROIPtr> license_plate_quality_estimation(std::shared_ptr<HailoM
     std::vector<HailoDetectionPtr> vehicle_ptrs = hailo_common::get_hailo_detections(roi);
     for (HailoDetectionPtr &vehicle : vehicle_ptrs)
     {
-        if (VEHICLE_LABEL != vehicle->get_label())
+        if (VEHICLE_LABELS.count(vehicle->get_label()) == 0)
             continue;
         // For each detection, check the inner detections
         std::vector<HailoDetectionPtr> license_plate_ptrs = hailo_common::get_hailo_detections(vehicle);
@@ -45,6 +53,18 @@ std::vector<HailoROIPtr> license_plate_quality_estimation(std::shared_ptr<HailoM
         {
             if (LICENSE_PLATE_LABEL != license_plate->get_label())
                 continue;
+            std::cout << "[LPR_CROPPER_DEBUG] license_plate bbox: "
+                      << license_plate->get_bbox().xmin() << ", "
+                      << license_plate->get_bbox().ymin() << ", "
+                      << license_plate->get_bbox().width() << ", "
+                      << license_plate->get_bbox().height()
+                      << " scaling_bbox: "
+                      << license_plate->get_scaling_bbox().xmin() << ", "
+                      << license_plate->get_scaling_bbox().ymin() << ", "
+                      << license_plate->get_scaling_bbox().width() << ", "
+                      << license_plate->get_scaling_bbox().height()
+                      << " image size: " << image->width() << "x" << image->height()
+                      << std::endl;
             HailoBBox license_plate_box = hailo_common::create_flattened_bbox(license_plate->get_bbox(), license_plate->get_scaling_bbox());
 
             // Get the variance of the image, only add ROIs that are above threshold.
@@ -53,6 +73,39 @@ std::vector<HailoROIPtr> license_plate_quality_estimation(std::shared_ptr<HailoM
             if (variance >= QUALITY_THRESHOLD)
             {
                 crop_rois.emplace_back(license_plate);
+                static int crop_count = 0;
+                if (crop_count < 10) {
+                    try {
+                        HailoROIPtr crop_roi = std::make_shared<HailoROI>(license_plate_box);
+                        std::vector<cv::Mat> cropped_image_vec = crop_to_cv_matrices(*image, crop_roi);
+                        if (!cropped_image_vec.empty() && !cropped_image_vec[0].empty()) {
+                            cv::Mat bgr_image;
+                            switch (image->get_type()) {
+                            case HAILO_MAT_YUY2: {
+                                cv::Mat cropped_image = cropped_image_vec[0];
+                                cv::Mat yuy2_image = cv::Mat(cropped_image.rows, cropped_image.cols * 2, CV_8UC2, (char *)cropped_image.data, cropped_image.step);
+                                cv::cvtColor(yuy2_image, bgr_image, cv::COLOR_YUV2BGR_YUY2);
+                                break;
+                            }
+                            case HAILO_MAT_NV12: {
+                                cv::Mat full_mat = cv::Mat(cropped_image_vec[0].rows + cropped_image_vec[1].rows, cropped_image_vec[0].cols, CV_8UC1);
+                                memcpy(full_mat.data, cropped_image_vec[0].data, cropped_image_vec[0].rows * cropped_image_vec[0].cols);
+                                memcpy(full_mat.data + cropped_image_vec[0].rows * cropped_image_vec[0].cols, cropped_image_vec[1].data, cropped_image_vec[1].rows * cropped_image_vec[1].cols);
+                                cv::cvtColor(full_mat, bgr_image, cv::COLOR_YUV2BGR_NV12);
+                                break;
+                            }
+                            default:
+                                bgr_image = cropped_image_vec[0];
+                                break;
+                            }
+                            std::string filename = "/home/rasp/hailo-LPR/crop_test_" + std::to_string(crop_count++) + ".png";
+                            cv::imwrite(filename, bgr_image);
+                            std::cout << "[LPR_CROPPER] Saved crop to " << filename << ", size: " << bgr_image.cols << "x" << bgr_image.rows << std::endl;
+                        }
+                    } catch (const std::exception &e) {
+                        std::cout << "[LPR_CROPPER] Failed to save crop: " << e.what() << std::endl;
+                    }
+                }
             }
             else
             {
@@ -116,8 +169,42 @@ std::vector<HailoROIPtr> vehicles_without_ocr(std::shared_ptr<HailoMat> image, H
                 break;
             }
         }
-        if (!has_ocr)
+        if (!has_ocr) {
             crop_rois.emplace_back(detection);
+            static int vehicle_crop_count = 0;
+            if (vehicle_crop_count < 10) {
+                try {
+                    HailoROIPtr crop_roi = std::make_shared<HailoROI>(vehicle_bbox);
+                    std::vector<cv::Mat> cropped_image_vec = crop_to_cv_matrices(*image, crop_roi);
+                    if (!cropped_image_vec.empty() && !cropped_image_vec[0].empty()) {
+                        cv::Mat bgr_image;
+                        switch (image->get_type()) {
+                        case HAILO_MAT_YUY2: {
+                            cv::Mat cropped_image = cropped_image_vec[0];
+                            cv::Mat yuy2_image = cv::Mat(cropped_image.rows, cropped_image.cols * 2, CV_8UC2, (char *)cropped_image.data, cropped_image.step);
+                            cv::cvtColor(yuy2_image, bgr_image, cv::COLOR_YUV2BGR_YUY2);
+                            break;
+                        }
+                        case HAILO_MAT_NV12: {
+                            cv::Mat full_mat = cv::Mat(cropped_image_vec[0].rows + cropped_image_vec[1].rows, cropped_image_vec[0].cols, CV_8UC1);
+                            memcpy(full_mat.data, cropped_image_vec[0].data, cropped_image_vec[0].rows * cropped_image_vec[0].cols);
+                            memcpy(full_mat.data + cropped_image_vec[0].rows * cropped_image_vec[0].cols, cropped_image_vec[1].data, cropped_image_vec[1].rows * cropped_image_vec[1].cols);
+                            cv::cvtColor(full_mat, bgr_image, cv::COLOR_YUV2BGR_NV12);
+                            break;
+                        }
+                        default:
+                            bgr_image = cropped_image_vec[0];
+                            break;
+                        }
+                        std::string filename = "/home/rasp/hailo-LPR/vehicle_test_" + std::to_string(vehicle_crop_count++) + ".png";
+                        cv::imwrite(filename, bgr_image);
+                        std::cout << "[LPR_CROPPER] Saved vehicle crop to " << filename << ", size: " << bgr_image.cols << "x" << bgr_image.rows << std::endl;
+                    }
+                } catch (const std::exception &e) {
+                    std::cout << "[LPR_CROPPER] Failed to save vehicle crop: " << e.what() << std::endl;
+                }
+            }
+        }
     }
     return crop_rois;
 }

@@ -185,6 +185,32 @@ public:
     {
         if (_tensors.size() > 0)
         {
+            std::cout << "[TinyYolov4LicensePlates] Found " << _tensors.size() << " tensors:" << std::endl;
+            for (std::size_t i = 0; i < _tensors.size(); i++) {
+                std::cout << "  Tensor " << i << ": name=" << _tensors[i]->name()
+                          << " shape=" << _tensors[i]->width() << "x" << _tensors[i]->height() << "x" << _tensors[i]->features()
+                          << " size=" << _tensors[i]->size()
+                          << " format=" << (int)_tensors[i]->format().type
+                          << " is_uint16=" << (_tensors[i]->format().type == HailoTensorFormatType::HAILO_FORMAT_TYPE_UINT16)
+                          << " zp=" << _tensors[i]->quant_info().qp_zp
+                          << " scale=" << _tensors[i]->quant_info().qp_scale
+                          << std::endl;
+                std::cout << "  Raw values: ";
+                uint16_t *raw_ptr = (uint16_t *)_tensors[i]->data();
+                for (int k = 0; k < 20; k++) {
+                    std::cout << raw_ptr[k] << " ";
+                }
+                std::cout << std::endl;
+                uint32_t sum = 0;
+                uint16_t min_val = 65535;
+                uint16_t max_val = 0;
+                for (uint32_t k = 0; k < _tensors[i]->size(); k++) {
+                    sum += raw_ptr[k];
+                    if (raw_ptr[k] < min_val) min_val = raw_ptr[k];
+                    if (raw_ptr[k] > max_val) max_val = raw_ptr[k];
+                }
+                std::cout << "  Stats: min=" << min_val << " max=" << max_val << " sum=" << sum << std::endl;
+            }
             bool sigmoid = (params->output_activation == "sigmoid");
             sort(_tensors.begin(), _tensors.end(),
                  [](const HailoTensorPtr &a, const HailoTensorPtr &b)

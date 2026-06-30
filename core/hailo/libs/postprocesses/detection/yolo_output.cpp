@@ -9,7 +9,7 @@
 
 std::pair<uint, float> YoloOutputLayer::get_class(uint row, uint col, uint anchor)
 {
-    uint cls_prob, prob_max = 0;
+    float cls_prob, prob_max = 0.0f;
     uint selected_class_id = 1;
     for (uint class_id = label_offset; class_id <= _num_classes; class_id++)
     {
@@ -38,18 +38,15 @@ float YoloOutputLayer::sigmoid(float x)
     return 1.0f / (1.0f + expf(-x));
 }
 
-uint YoloOutputLayer::get_class_prob(uint row, uint col, uint anchor, uint class_id)
+float YoloOutputLayer::get_class_prob(uint row, uint col, uint anchor, uint class_id)
 {
     uint channel = _tensor->features() / NUM_ANCHORS * anchor + CLASS_CHANNEL_OFFSET + class_id - 1;
-    if (_is_uint16)
-        return _tensor->get_uint16(row, col, channel);
-    else
-        return _tensor->get(row, col, channel);
+    return _tensor->get_full_precision(row, col, channel, _is_uint16);
 }
 
-float Yolov5OL::get_class_conf(uint prob_max)
+float Yolov5OL::get_class_conf(float prob_max)
 {
-    float conf = _tensor->fix_scale(prob_max);
+    float conf = prob_max;
     if (_perform_sigmoid)
         conf = sigmoid(conf);
     return conf;
@@ -73,9 +70,9 @@ std::pair<float, float> Yolov5OL::get_shape(uint row, uint col, uint anchor, uin
     return std::pair<float, float>(w, h);
 }
 
-float Yolov3OL::get_class_conf(uint prob_max)
+float Yolov3OL::get_class_conf(float prob_max)
 {
-    float conf = _tensor->fix_scale(prob_max);
+    float conf = prob_max;
     if (_perform_sigmoid)
         conf = sigmoid(conf);
     return conf;
@@ -107,15 +104,15 @@ float Yolov4OL::get_confidence(uint row, uint col, uint anchor)
     return confidence;
 }
 
-uint Yolov4OL::get_class_prob(uint row, uint col, uint anchor, uint class_id)
+float Yolov4OL::get_class_prob(uint row, uint col, uint anchor, uint class_id)
 {
     uint channel = _num_classes * anchor + class_id - 1;
-    return _cls->get(row, col, channel);
+    return _cls->get_full_precision(row, col, channel, _is_uint16);
 }
 
-float Yolov4OL::get_class_conf(uint prob_max)
+float Yolov4OL::get_class_conf(float prob_max)
 {
-    float class_conf = _cls->fix_scale(prob_max);
+    float class_conf = prob_max;
     if (_perform_sigmoid)
         class_conf = sigmoid(class_conf);
     return class_conf;
@@ -154,9 +151,9 @@ std::pair<float, float> TinyYolov4OL::get_center(uint row, uint col, uint anchor
     return std::pair<float, float>(x, y);
 }
 
-float TinyYolov4OL::get_class_conf(uint prob_max)
+float TinyYolov4OL::get_class_conf(float prob_max)
 {
-    float conf = _tensor->fix_scale(prob_max);
+    float conf = prob_max;
     if (_perform_sigmoid)
         conf = sigmoid(conf);
     return conf;
@@ -166,8 +163,12 @@ std::pair<float, float> TinyYolov4OL::get_shape(uint row, uint col, uint anchor,
 {
     float w, h = 0.0f;
     uint channel = _tensor->features() / NUM_ANCHORS * anchor + NUM_CENTERS;
-    w = expf(_tensor->get_full_precision(row, col, channel, _is_uint16)) * _anchors[anchor * 2] / image_width;
-    h = expf(_tensor->get_full_precision(row, col, channel + 1, _is_uint16)) * _anchors[anchor * 2 + 1] / image_height;
+    float tw = _tensor->get_full_precision(row, col, channel, _is_uint16);
+    float th = _tensor->get_full_precision(row, col, channel + 1, _is_uint16);
+    w = expf(tw) * _anchors[anchor * 2] / image_width;
+    h = expf(th) * _anchors[anchor * 2 + 1] / image_height;
+    // std::cout << "[get_shape_debug] row=" << row << " col=" << col << " anchor=" << anchor
+    //           << " tw=" << tw << " th=" << th << " w=" << w << " h=" << h << std::endl;
     return std::pair<float, float>(w, h);
 }
 
@@ -179,14 +180,14 @@ float YoloXOL::get_confidence(uint row, uint col, uint anchor)
     return confidence;
 }
 
-uint YoloXOL::get_class_prob(uint row, uint col, uint anchor, uint class_id)
+float YoloXOL::get_class_prob(uint row, uint col, uint anchor, uint class_id)
 {
-    return _cls->get(row, col, class_id - 1);
+    return _cls->get_full_precision(row, col, class_id - 1, _is_uint16);
 }
 
-float YoloXOL::get_class_conf(uint prob_max)
+float YoloXOL::get_class_conf(float prob_max)
 {
-    float conf = _cls->fix_scale(prob_max);
+    float conf = prob_max;
     if (_perform_sigmoid)
         conf = sigmoid(conf);
     return conf;

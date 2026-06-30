@@ -1,0 +1,24 @@
+# Build output
+build.release/
+build.debug/
+build/
+
+# Downloaded third-party dependencies (fetched by install.sh / CMake / build system)
+Catch2/
+cxxopts/
+pybind11/
+rapidjson/
+xtensor/
+xtl/
+sources/
+core/open_source/
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Compiled objects
+*.o
+*.a
+*.so

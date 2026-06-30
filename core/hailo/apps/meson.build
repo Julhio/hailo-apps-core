@@ -48,8 +48,12 @@ cv_singleton_dep = declare_dependency(
   link_with : cv_singleton_lib)
 
 # App Subdirectories
+# rpi5 (CM5) uses the rpi/ folder which has platform-specific LPR adaptations.
+# rpi (CM4) and x86 still use the x86/ folder.
 if target_platform in ['x86', 'x86_64', 'rpi', 'rockchip']
     subdir('x86')
+elif target_platform == 'rpi5'
+    subdir('rpi')
 elif target_platform == 'imx8'
     subdir('imx')
 endif

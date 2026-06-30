@@ -730,6 +730,15 @@ void resize_normal(cv::InterpolationFlags method,
                    std::vector<cv::Mat> &cropped_image_vec, std::vector<cv::Mat> &resized_image_vec,
                    GstVideoFormat image_format)
 {
+    if (cropped_image_vec.empty() || cropped_image_vec[0].empty() || cropped_image_vec[0].cols == 0 || cropped_image_vec[0].rows == 0)
+    {
+        for (auto &mat : resized_image_vec)
+        {
+            if (!mat.empty())
+                mat.setTo(cv::Scalar(0));
+        }
+        return;
+    }
     cv::Mat cropped_image = cropped_image_vec[0];
     cv::Mat resized_image = resized_image_vec[0];
     switch (image_format)

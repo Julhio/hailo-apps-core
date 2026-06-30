@@ -91,16 +91,16 @@ protected:
      *
      * @param anchor
      * @param channel
-     * @return uint
+     * @return float
      */
-    virtual uint get_class_prob(uint row, uint col, uint anchor, uint class_id);
+    virtual float get_class_prob(uint row, uint col, uint anchor, uint class_id);
     /**
      * @brief Get the class conf object
      *
      * @param prob_max
      * @return float
      */
-    virtual float get_class_conf(uint prob_max) = 0;
+    virtual float get_class_conf(float prob_max) = 0;
     static uint num_classes(uint channels)
     {
         return (channels / NUM_ANCHORS) - CLASS_CHANNEL_OFFSET;
@@ -124,7 +124,7 @@ public:
                                                tensor){};
 
     virtual std::pair<float, float> get_center(uint row, uint col, uint anchor);
-    virtual float get_class_conf(uint prob_max);
+    virtual float get_class_conf(float prob_max);
     virtual std::pair<float, float> get_shape(uint row, uint col, uint anchor, uint image_width, uint image_height);
 };
 
@@ -145,7 +145,7 @@ public:
                                                    is_uint16,
                                                    tensor){};
     virtual std::pair<float, float> get_center(uint row, uint col, uint anchor);
-    virtual float get_class_conf(uint prob_max);
+    virtual float get_class_conf(float prob_max);
     virtual std::pair<float, float> get_shape(uint row, uint col, uint anchor, uint image_width, uint image_height);
 };
 
@@ -173,8 +173,8 @@ public:
                                      _cls(cls){};
     virtual std::pair<float, float> get_center(uint row, uint col, uint anchor);
     virtual float get_confidence(uint row, uint col, uint anchor);
-    virtual uint get_class_prob(uint row, uint col, uint anchor, uint channel);
-    virtual float get_class_conf(uint prob_max);
+    virtual float get_class_prob(uint row, uint col, uint anchor, uint channel);
+    virtual float get_class_conf(float prob_max);
     virtual std::pair<float, float> get_shape(uint row, uint col, uint anchor, uint image_width, uint image_height);
 
 protected:
@@ -199,7 +199,7 @@ public:
                                                label_offset,
                                                is_uint16,
                                                tensor){};
-    virtual float get_class_conf(uint prob_max);
+    virtual float get_class_conf(float prob_max);
     virtual std::pair<float, float> get_center(uint row, uint col, uint anchor);
     virtual std::pair<float, float> get_shape(uint row, uint col, uint anchor, uint image_width, uint image_height);
 };
@@ -223,8 +223,8 @@ public:
                                 _obj(obj),
                                 _cls(cls){};
     virtual float get_confidence(uint row, uint col, uint anchor);
-    virtual uint get_class_prob(uint row, uint col, uint anchor, uint channel);
-    virtual float get_class_conf(uint prob_max);
+    virtual float get_class_prob(uint row, uint col, uint anchor, uint channel);
+    virtual float get_class_conf(float prob_max);
     virtual std::pair<float, float> get_center(uint row, uint col, uint anchor);
     virtual std::pair<float, float> get_shape(uint row, uint col, uint anchor, uint image_width, uint image_height);
 
