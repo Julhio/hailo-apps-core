@@ -8,7 +8,6 @@
 #include <opencv2/opencv.hpp>
 #include "hailomat_internal.hpp"
 
-#define VEHICLE_LABEL "car"
 #define LICENSE_PLATE_LABEL "license_plate"
 #define OCR_LABEL "ocr"
 
@@ -39,7 +38,9 @@ std::vector<HailoROIPtr> license_plate_quality_estimation(std::shared_ptr<HailoM
     std::vector<HailoDetectionPtr> vehicle_ptrs = hailo_common::get_hailo_detections(roi);
     for (HailoDetectionPtr &vehicle : vehicle_ptrs)
     {
-        if (VEHICLE_LABEL != vehicle->get_label())
+        // Skip non-vehicle detections; accept any class that is not a plate or OCR result
+        const std::string &lbl = vehicle->get_label();
+        if (lbl == LICENSE_PLATE_LABEL || lbl == OCR_LABEL)
             continue;
         // For each detection, check the inner detections
         std::vector<HailoDetectionPtr> license_plate_ptrs = hailo_common::get_hailo_detections(vehicle);

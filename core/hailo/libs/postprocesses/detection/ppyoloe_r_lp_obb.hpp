@@ -1,0 +1,11 @@
+/**
+ * Copyright (c) 2021-2026 Hailo Technologies Ltd. All rights reserved.
+ * Distributed under the LGPL license (https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt)
+ **/
+#pragma once
+#include "hailo_objects.hpp"
+#include "hailo_common.hpp"
+
+__BEGIN_DECLS
+void ppyoloe_r_lp_obb(HailoROIPtr roi);
+__END_DECLS

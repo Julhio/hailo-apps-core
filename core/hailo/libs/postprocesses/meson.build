@@ -18,6 +18,23 @@ shared_library('mobilenet_ssd_post',
 )
 
 ################################################
+# PP-YOLOE-R LICENSE PLATE OBB DETECTION
+################################################
+ppyoloe_r_lp_obb_sources = [
+    'detection/ppyoloe_r_lp_obb.cpp'
+]
+
+shared_library('ppyoloe_r_lp_obb_post',
+    ppyoloe_r_lp_obb_sources,
+    cpp_args : hailo_lib_args,
+    include_directories: [hailo_general_inc, include_directories('./')],
+    dependencies : post_deps,
+    gnu_symbol_visibility : 'default',
+    install: true,
+    install_dir: post_proc_install_dir,
+)
+
+################################################
 # DETECTION SOURCES - YOLOV5M
 ################################################
 yolo_hailortpp_sources = [
